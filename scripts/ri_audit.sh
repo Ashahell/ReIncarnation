@@ -1778,4 +1778,15 @@ if command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1; then
 else
   echo "-- mingw gate SKIP (no x86_64-w64-mingw32-gcc here; T11 lane owns it) --"
 fi
+echo "-- AROS project gate: hooks wired and current (2026-12-22) --"
+# Every AROS repo carries .aros-project + .githooks/, wired with
+# core.hooksPath, and the hooks run aros_gate.sh from the aros-architecture
+# skill (Vulkan4AROS tools/archguard): archguard + aros_lint per commit, the
+# wiki rule + this audit per push. An unwired checkout runs no gate at all.
+_SK="$HOME/.agents/skills/aros-architecture"
+[ -x "$_SK/aros_gate.sh" ] || { echo "FAIL: aros_gate.sh not deployed at $_SK (run Vulkan4AROS tools/archguard/install.sh)"; exit 1; }
+for _h in pre-commit pre-push; do
+  cmp -s "$_SK/githooks/$_h" "$ROOT/.githooks/$_h" || { echo "FAIL: .githooks/$_h missing or differs from $_SK/githooks/$_h"; exit 1; }
+done
+( cd "$ROOT" && "$_SK/aros_gate.sh" check ) || { echo "FAIL: checkout not wired to the AROS project gate (run $_SK/aros_gate.sh install)"; exit 1; }
 echo "AUDIT 0/0 PASS"

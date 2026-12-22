@@ -3377,3 +3377,7 @@ Register (same visibility-only bit); activation later. t98 reverts to
 - Disposition: New
 - Raw: llm-wiki/raw/articles/2026-12-22-exact-abiv1-check-replaces-r12-count.md
 - Note: supersedes the r12 gate kept unchanged by the 2026-10-02 record; the 2026-09-21 fault class (a v11 binary on a v1 guest) is still caught, now exactly.
+
+## [2026-12-22] update | AROS project gate wired: .aros-project + .githooks (core.hooksPath); commits run archguard + aros_lint, pushes run the wiki rule + scripts/ri_audit.sh; ri_audit.sh fails when the checkout is not wired
+- Disposition: Update
+- Source: Vulkan4AROS tools/archguard/aros_gate.sh (commit 43e411a8) and its record llm-wiki/raw/articles/2026-12-22-aros-project-gate.md
