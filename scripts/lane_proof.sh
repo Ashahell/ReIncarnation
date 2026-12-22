@@ -4,10 +4,13 @@
 #
 # WHAT IT DOES, IN ORDER, AND WHY THAT ORDER:
 #
-#   1. BUILD every binary the proof needs, from the current tree, for THIS
-#      lane's ABI. The two ABIs are NOT interchangeable -- riqemu1 is v1 and
-#      the Dell is v11 -- and a v1 binary named RIAPP on the Dell has been the
-#      wrong-binary trap three times.
+#   1. BUILD every binary the proof needs, from the current tree, for ABIv1.
+#      Both lanes are ABIv1: the Dell has run ABIv1 since early December 2026,
+#      and ABIv11 is no longer a target for any AROS project (owner decision
+#      2026-12-22, Vulkan4AROS decisions/2026-12-22-abiv11-no-longer-a-target.md).
+#      The two ABIs are NOT interchangeable, which is why the wrong-binary guard
+#      below refuses anything that is not a clean v1 build: a binary built for
+#      the other ABI has been the wrong-binary trap on this lane three times.
 #   2. HASH everything, and PRINT THE HASHES. Not to verify a golden: to
 #      record exactly what was deployed, because "it behaved differently
 #      yesterday" is unanswerable without knowing which bytes ran.
@@ -34,7 +37,7 @@
 #   scripts/lane_proof.sh                 # deploy + run + report
 #   scripts/lane_proof.sh --no-build      # reuse the binaries already in /tmp
 #   scripts/lane_proof.sh --stage-only    # build, hash and PUT, then stop
-#   scripts/lane_proof.sh --riqemu1       # the private lane (ABIv1) instead
+#   scripts/lane_proof.sh --riqemu1       # the private QEMU lane instead
 #
 # NO USB-MIDI DEVICE IS INVOLVED. MIDISEND plays a script into the CAMD
 # cluster on the SAME MACHINE, so this is CAMD into CAMD. An earlier claim
@@ -44,6 +47,7 @@ set -u
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SPIKE=/home/miller/Work/projects/Vulkan4Aros/scripts/spike_server.py
+AROS_LINT="${AROS_LINT:-$HOME/.agents/skills/aros-architecture/aros_lint.py}"
 # ONE build root, shared with the other scripts (see scripts/ri_build_host.sh).
 RI_TMP="${RI_TMP:-/tmp/ri}"
 export RI_TMP
@@ -64,21 +68,21 @@ for a in "$@"; do
     esac
 done
 
-# ---- the two lanes, and the ABI trap ------------------------------------
-# Dell = agent e6320, spool /tmp/spike_spool_laptop, ABI **v11**.
+# ---- the two lanes --------------------------------------------------------
+# Dell = agent e6320, spool /tmp/spike_spool_laptop, ABI **v1** (since early
+# December 2026; it was v11 before, and its older results are v11 history).
 # riqemu1 = spool /tmp/spike_spool_priv, ABI **v1**, and after ANY reset its
 # screen MUST come back at 1280x1024 (GRUB is pinned there) -- verify with a
 # monitor screendump, or every UI capture is the wrong size and silently so.
+# Both lanes run the SAME binaries under the SAME names, which is what
+# docs/evidence/midi/lane_proof.run invokes; only the spool differs.
+ABI=v1
+RIAPP=RIAPP.V1
+MSEND=MIDISEND.V1
 if [ "$LANE" = riqemu1 ]; then
     SPOOL=/tmp/spike_spool_priv
-    ABI=v1
-    RIAPP=RIAPP.V1
-    MSEND=MIDISEND.V1
 else
     SPOOL=/tmp/spike_spool_laptop
-    ABI=v11
-    RIAPP=RIAPP.M4
-    MSEND=MIDISEND.V11
 fi
 
 if [ ! -f "$SPIKE" ]; then
@@ -101,36 +105,24 @@ mkdir -p "$OUT"
 # and builds NOTHING; the correct invocation is the bare target name.
 if [ "$BUILD" = 1 ]; then
     echo "== building for $ABI =="
-    # THE ARGUMENT SHAPE, because it is the trap: v11 is
-    # `ri_build_v11.sh <src> <out-riapp> [tool]` with the OUTPUT in $2 and
-    # the tool in $3. My first version passed `<out> riapp`, which asks for a
-    # RIAPP written to the file named `riapp`. A third argument that is not a
-    # known tool refuses with exit 2 and writes nothing -- which is the
-    # behaviour that makes this safe -- but $2 in the wrong place is not
-    # caught by that, it just builds the wrong file.
-    if [ "$ABI" = v11 ]; then
-        bash "$ROOT/scripts/ri_build_v11.sh" "$ROOT" "$OUT/$RIAPP"        || exit 1
-        bash "$ROOT/scripts/ri_build_v11.sh" "$ROOT" "$OUT/$MSEND" midisend || exit 1
-    else
-        # THE v1 LANE IS NOT THE SAME SCRIPT SHAPE. Two things, both measured
-        # rather than assumed:
-        #
-        #   * `ri_build_aros.sh . out riapp` prints "STUB BUILD OK" and BUILDS
-        #     NOTHING. The correct invocation is the BARE target name, and it
-        #     writes to its own OUT ($RI_TMP/aros) rather than to a path you
-        #     name -- so the copy below is not tidiness, it is the only way to
-        #     get the file.
-        #   * THERE IS NO `midisend` TARGET ON v1**, unlike v11. MIDISEND is
-        #     built as a side effect of the `sections` branch, next to
-        #     RISECT. Asking for a `midisend` target gets the RIAPP build and
-        #     writes nothing at the expected name -- the same
-        #     wrong-binary-under-the-right-name trap the v11 script had to be
-        #     given a real target for.
-        bash "$ROOT/scripts/ri_build_aros.sh" riapp    || exit 1
-        bash "$ROOT/scripts/ri_build_aros.sh" sections || exit 1
-        cp "$RI_TMP"/aros/RIAPP    "$OUT/$RIAPP" || exit 1
-        cp "$RI_TMP"/aros/MIDISEND "$OUT/$MSEND" || exit 1
-    fi
+    # ONE BUILD for both lanes: ri_build_aros.sh, the ABIv1 build. (The old
+    # Dell path, ri_build_v11.sh, is no longer used here: ABIv11 is not a
+    # target.) Two traps in this script's shape, both measured rather than
+    # assumed:
+    #
+    #   * `ri_build_aros.sh . out riapp` prints "STUB BUILD OK" and BUILDS
+    #     NOTHING. The correct invocation is the BARE target name, and it
+    #     writes to its own OUT ($RI_TMP/aros) rather than to a path you
+    #     name -- so the copy below is not tidiness, it is the only way to
+    #     get the file.
+    #   * THERE IS NO `midisend` TARGET. MIDISEND is built as a side effect
+    #     of the `sections` branch, next to RISECT. Asking for a `midisend`
+    #     target gets the RIAPP build and writes nothing at the expected
+    #     name -- a wrong-binary-under-the-right-name trap.
+    bash "$ROOT/scripts/ri_build_aros.sh" riapp    || exit 1
+    bash "$ROOT/scripts/ri_build_aros.sh" sections || exit 1
+    cp "$RI_TMP"/aros/RIAPP    "$OUT/$RIAPP" || exit 1
+    cp "$RI_TMP"/aros/MIDISEND "$OUT/$MSEND" || exit 1
 fi
 
 # ---- 2. hash ------------------------------------------------------------
@@ -172,13 +164,26 @@ for f in "$RIAPP" "$MSEND"; do
         echo "  REFUSING $f: not an ELF executable"
         bad=1
     fi
+    # The shared AROS structural lint (ET_REL, AROS stamp, ABI 1, relocation
+    # types the loader handles, 0 unresolved GLOBAL), deployed with the
+    # aros-architecture skill. Every AROS binary goes through it before it
+    # reaches a guest (~/.agents/AGENTS.md). Missing lint = refuse, not skip.
+    if [ ! -f "$AROS_LINT" ]; then
+        echo "  REFUSING $f: no aros_lint.py at $AROS_LINT"
+        echo "    (deploy it: Vulkan4AROS tools/archguard/install.sh)"
+        bad=1
+    elif ! python3 -I "$AROS_LINT" --kind exe "$p" > "$OUT/$f.lint" 2>&1; then
+        echo "  REFUSING $f: aros_lint reports ERR (full report: $OUT/$f.lint)"
+        grep -E '^\[ERR' "$OUT/$f.lint" | head -n 5 | sed 's/^/    /'
+        bad=1
+    fi
 done
 if [ "$bad" = 1 ]; then
     echo "lane_proof: refusing to PUT. A correctly BUILT WRONG PROGRAM is not"
     echo "            caught by a sha256 -- it has one, and it is correct."
     exit 4
 fi
-echo "  wrong-binary guard: both binaries are $ABI and r12-clean"
+echo "  wrong-binary guard: both binaries are $ABI, r12-clean and aros_lint-clean"
 
 cp "$ROOT/docs/evidence/midi/m4-levi.mid.txt"  "$OUT/M4-LEVI.MID.TXT"
 cp "$ROOT/docs/evidence/midi/r5-notein.mid.txt" "$OUT/R5-NOTEIN.MID.TXT"
