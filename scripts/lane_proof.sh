@@ -48,6 +48,7 @@ set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SPIKE=/home/miller/Work/projects/Vulkan4Aros/scripts/spike_server.py
 AROS_LINT="${AROS_LINT:-$HOME/.agents/skills/aros-architecture/aros_lint.py}"
+V1SDK="/home/miller/Work/projects/Vulkan4Aros/src/abi/v1/sdk/Developer/include"
 # ONE build root, shared with the other scripts (see scripts/ri_build_host.sh).
 RI_TMP="${RI_TMP:-/tmp/ri}"
 export RI_TMP
@@ -138,11 +139,12 @@ done
 # is exactly right: a sha256 says which bytes ran, not what they are. Two
 # checks, both of which have caught a real mistake on this lane:
 #
-#   * THE v1 r12 GATE. The v1 guest faults on the first LVO call if the ABI's
-#     r12 base convention is used, so a v1 binary must contain NO
-#     `mov %rax,%r12`. This is the v1 line's own gate, applied here to
-#     everything about to be staged rather than trusting the build script to
-#     have applied it.
+#   * THE ABIv1 CHECK. The v1 guest faults on the first LVO call if the v11
+#     r12 base convention is used. scripts/ri_abi_check.sh checks it exactly
+#     (no v11 libcall header in the SDK; ELF REL / AROS / ABI 1), applied here
+#     to everything about to be staged rather than trusting the build script
+#     to have applied it. (Until 2026-12-22 this counted `mov %rax,%r12`; the
+#     canonical v1 SDK's own libraries trip that count.)
 #   * THE AROS BUILD LINE. `ri_build_aros.sh . out riapp` prints "STUB BUILD
 #     OK" and BUILDS NOTHING, and the v1 script has no `midisend` target at
 #     all -- MIDISEND rides the `sections` branch. So a missing or wrong-name
@@ -150,13 +152,10 @@ done
 bad=0
 for f in "$RIAPP" "$MSEND"; do
     p="$OUT/$f"
-    if [ "$ABI" = v1 ]; then
-        r12=$(objdump -d "$p" 2>/dev/null | grep -c 'mov *%rax,%r12')
-        if [ "$r12" != "0" ]; then
-            echo "  REFUSING $f: $r12 r12 base moves in a v1 binary"
-            echo "    (the v1 guest faults on the first LVO call)"
-            bad=1
-        fi
+    if ! bash "$ROOT/scripts/ri_abi_check.sh" "$V1SDK" "$p" > "$OUT/$f.abi" 2>&1; then
+        echo "  REFUSING $f: not ABIv1 (the v1 guest faults on the first LVO call)"
+        grep 'ABI FAIL' "$OUT/$f.abi" | sed 's/^/    /'
+        bad=1
     fi
     # AROS executables are ELF; a host object or a shell script under an AROS
     # name is the other shape this mistake takes.
@@ -183,7 +182,7 @@ if [ "$bad" = 1 ]; then
     echo "            caught by a sha256 -- it has one, and it is correct."
     exit 4
 fi
-echo "  wrong-binary guard: both binaries are $ABI, r12-clean and aros_lint-clean"
+echo "  wrong-binary guard: both binaries are ABIv1 (ri_abi_check) and aros_lint-clean"
 
 cp "$ROOT/docs/evidence/midi/m4-levi.mid.txt"  "$OUT/M4-LEVI.MID.TXT"
 cp "$ROOT/docs/evidence/midi/r5-notein.mid.txt" "$OUT/R5-NOTEIN.MID.TXT"

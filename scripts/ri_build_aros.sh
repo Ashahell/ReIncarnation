@@ -20,6 +20,9 @@ if [ ! -f "$VK/scripts/aros_build_env.sh" ]; then
   echo "      set VK_ROOT to the Vulkan4AROS checkout" >&2
   exit 1
 fi
+# ABIv1 is the only target (owner decision 2026-12-22): pin it rather than
+# inherit whatever AROS_ABI the caller's shell happens to carry.
+AROS_ABI=v1
 . "$VK/scripts/aros_build_env.sh"
 # Task 1 ledger fact: toolchain binaries live DIRECTLY in $AROS_TOOLCHAIN
 # (no bin/ subdir); callers export PATH themselves.
@@ -28,15 +31,27 @@ export PATH="$AROS_TOOLCHAIN:$PATH"
 # build-pc lineage system (library base in rdx). The v11 sdk trees emit the
 # stale r12 convention (verified: 15 mov %rax,%r12 in hello_ri) and fault
 # on first LVO call. ALWAYS build guest binaries against the v1 tree below;
-# verify with: objdump -d $OUT | grep -c 'mov *%rax,%r12'  (must be 0).
-V1SDK="$VK/src/abi/v1/core-pc-x86_64/bin/pc-x86_64/AROS/Developer/include"
-if [ -d "$V1SDK" ]; then
-    # Absolute: derived paths (shim symlinks, -L dirs) must survive CWD changes.
-    SDK="$(cd "$V1SDK" && pwd)"
-else
-    echo "WARN: v1 build-pc SDK absent under $VK, falling back to env SDK (expect r12 faults on guest)"
-    SDK="$AROS_SDK_INCLUDE"
+# verify with scripts/ri_abi_check.sh <sdk> <binary> (exact: no v11 libcall
+# header in the SDK, ELF REL/AROS/ABI 1). It replaced the `mov %rax,%r12`
+# count on 2026-12-22: the canonical v1 SDK's own libraries use r12 as an
+# ordinary register, so the count no longer separates v1 from v11.
+# THE SDK (2026-12-22): the canonical v1 SDK, src/abi/v1/sdk/Developer, which
+# aros_build_env.sh exports for AROS_ABI=v1 and which Kitty's build also
+# requires. It is the full AROS tree build (core + workbench, AHI included).
+# The earlier choice, src/abi/v1/core-pc-x86_64/.../Developer, is a CORE-only
+# build with no devices/ahi.h, so probe_ahi (and everything after it) failed
+# to compile on any box provisioned that way. A missing SDK is a hard FAIL,
+# not a fallback: the old fallback to the env SDK dated from when the env
+# defaulted to v11 and silently produced r12-convention binaries.
+V1SDK="$VK/src/abi/v1/sdk/Developer/include"
+if [ ! -f "$V1SDK/devices/ahi.h" ]; then
+    echo "FAIL: v1 SDK not provisioned (no $V1SDK/devices/ahi.h)" >&2
+    echo "      provision it: $VK/scripts/aros_abi_provision.sh v1 sdk" >&2
+    exit 1
 fi
+# Absolute and resolved: derived paths (shim symlinks, -L dirs) must survive
+# CWD changes, and sdk/Developer is a link into the AROS build tree.
+SDK="$(cd "$V1SDK" && pwd -P)"
 # ONE root for every build artefact. RI_TMP is exported, so
 # ri_audit.sh, ri_build_aros.sh and build/portable.mk all resolve it the
 # same way, and two lanes on one machine can point it at their own
@@ -101,7 +116,7 @@ if [ "${1:-}" = sections ]; then
   x86_64-aros-gcc -mcmodel=large -mno-red-zone -ffixed-r12 -nostartfiles -no-pie -o "$OUT/RISECT" $OBJS3 "${STARTUP[@]}" \
     -L "$SHIM" -L "$SDK/../lib" -lmui -lamiga -lstdcio -lposixc -lintuition -lgraphics -lutility -ldos -lexec -lautoinit
   test "$(x86_64-aros-readelf -s "$OUT/RISECT" | awk '$7=="UND" && $8!=""' | wc -l)" = 0 || { echo "FAIL: RISECT unresolved"; exit 1; }
-  test "$(objdump -d "$OUT/RISECT" | grep -c 'mov    %rax,%r12')" = 0 || { echo "FAIL: RISECT r12 base moves (v1)"; exit 1; }
+  bash "$ROOT/scripts/ri_abi_check.sh" "$SDK" "$OUT/RISECT" || { echo "FAIL: RISECT is not ABIv1 (scripts/ri_abi_check.sh)"; exit 1; }
   echo "AROS RISECT BUILD OK ($(stat -c%s "$OUT/RISECT") bytes)"
   # MIDISEND: CAMD message-script sender for the G7 remote-MIDI proof
   x86_64-aros-gcc $CF3 -c "$ROOT/app/midisend.c" -o "$O3/midisend.o"
@@ -113,7 +128,7 @@ if [ "${1:-}" = sections ]; then
   x86_64-aros-gcc -mcmodel=large -mno-red-zone -ffixed-r12 -nostartfiles -no-pie -o "$OUT/MIDISEND" "$O3/midisend.o" "$O3/midi_camd.o" "$O3/midi_bridge.o" "$O3/midi_follow.o" "$O3/midi_clockout.o" "$O3/midi_out.o" "$O3/midi_interval.o" \
     "${STARTUP[@]}" -L "$SHIM" -L "$SDK/../lib" -lamiga -lstdcio -lposixc -ldos -lexec -lautoinit
   test "$(x86_64-aros-readelf -s "$OUT/MIDISEND" | awk '$7=="UND" && $8!=""' | wc -l)" = 0 || { echo "FAIL: MIDISEND unresolved"; exit 1; }
-  test "$(objdump -d "$OUT/MIDISEND" | grep -c 'mov    %rax,%r12')" = 0 || { echo "FAIL: MIDISEND r12 base moves (v1)"; exit 1; }
+  bash "$ROOT/scripts/ri_abi_check.sh" "$SDK" "$OUT/MIDISEND" || { echo "FAIL: MIDISEND is not ABIv1 (scripts/ri_abi_check.sh)"; exit 1; }
   echo "AROS MIDISEND BUILD OK ($(stat -c%s "$OUT/MIDISEND") bytes)"
   # MIDIRX is GONE (2026-10-10). The clock-out proof receiver is now
   # `MIDISEND <cluster> LISTEN <secs> <logfile>`, on the M2 receiver task
@@ -179,6 +194,6 @@ if [ "${1:-}" = riapp ]; then
   x86_64-aros-gcc -mcmodel=large -mno-red-zone -ffixed-r12 -nostartfiles -no-pie -o "$OUT/RIAPP" $OBJS9 "${STARTUP[@]}" \
     -L "$SHIM" -L "$SDK/../lib" -lamiga -lposixc -lstdcio -lmui -lintuition -lgraphics -lutility -ldos -lexec -lautoinit
   test "$(x86_64-aros-readelf -s "$OUT/RIAPP" | awk '$7=="UND" && $8!=""' | wc -l)" = 0 || { echo "FAIL: RIAPP unresolved"; exit 1; }
-  test "$(objdump -d "$OUT/RIAPP" | grep -c 'mov    %rax,%r12')" = 0 || { echo "FAIL: RIAPP r12 base moves (v1)"; exit 1; }
+  bash "$ROOT/scripts/ri_abi_check.sh" "$SDK" "$OUT/RIAPP" || { echo "FAIL: RIAPP is not ABIv1 (scripts/ri_abi_check.sh)"; exit 1; }
   echo "AROS RIAPP BUILD OK ($(stat -c%s "$OUT/RIAPP") bytes)"
 fi

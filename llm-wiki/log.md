@@ -3372,3 +3372,8 @@ Register (same visibility-only bit); activation later. t98 reverts to
 - Note: harness **8/8** on return codes; it prints the killers, and the single-gate kills are the honest limits: m6 (mono multiply missing) and m8 (device sequencer boosted) are **t240 only**, because only the level test renders the mono sum and asks what a strike is.
 - Note: **not ear-proven.** Proven: the hand gain is exactly 2.0 on every hand path and both render paths and nowhere else, and one key measures at the part's RMS. Staged v11 **1 221 072 B / sha `fddf39efce908b2d562172da3fe0a43b691f8d661c6fa08b22966992562c8022` / `build=afa8551`**, one window, buffers advancing, `xruns=0`, `overloads=0`. Whether +6 dB is the level the owner wants over the whole song is the next round's question; the constant is one line.
 - Skill note: `skill-llm-wiki` still not run — this repo's `llm-wiki/` is hand-maintained by house convention with no `.llmwiki/` contract, and the CLI still fails on its own output here (INT-08, upstream #49 open). House convention followed: article + prepended `index.md` line + dated `log.md` ingest block.
+
+## [2026-12-22] ingest | An exact ABIv1 check replaces the r12 count; the build moves to the canonical v1 SDK
+- Disposition: New
+- Raw: llm-wiki/raw/articles/2026-12-22-exact-abiv1-check-replaces-r12-count.md
+- Note: supersedes the r12 gate kept unchanged by the 2026-10-02 record; the 2026-09-21 fault class (a v11 binary on a v1 guest) is still caught, now exactly.
