@@ -142,7 +142,7 @@ fi
 # the live-application shell (live session + control plane + low-level AHI
 # backend structure). Gates: 0 unresolved, 0 r12 moves (v1).
 if [ "${1:-}" = riapp ]; then
-  O9="$OUT/riapp"; mkdir -p "$O9"
+  O9="$OUT/riapp"; mkdir -p "$O9"; rm -f "$O9"/*.ci
   HASH="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo "?")"
   # MIXED BUILD (owner 2026-10-04, made the in-repo default 2026-10-05).
   #
@@ -172,7 +172,9 @@ if [ "${1:-}" = riapp ]; then
       engine/*) CF="$CF9_O2" ;;
       *)        CF="$CF9_O0" ;;
     esac
-    x86_64-aros-gcc $CF -c "$ROOT/$f" -o "$O9/$(basename "$f" .c).o"
+    # -fcallgraph-info=su writes the call graph beside the object for the stack gate
+    # in ri_audit.sh; it does not change the code.
+    x86_64-aros-gcc $CF -fcallgraph-info=su -c "$ROOT/$f" -o "$O9/$(basename "$f" .c).o"
     OBJS9="$OBJS9 $O9/$(basename "$f" .c).o"
     case "$f" in engine/*) ENGINE_OBJS9="$ENGINE_OBJS9 $O9/$(basename "$f" .c).o" ;; esac
   done

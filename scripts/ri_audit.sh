@@ -1426,6 +1426,18 @@ RIAPP_BUILD_LOG="$(bash "$ROOT/scripts/ri_build_aros.sh" riapp)" || { echo "$RIA
 # only prove what the script says.
 echo "$RIAPP_BUILD_LOG" | grep -q '^AROS RIAPP MIXED VERIFIED: [1-9][0-9]* engine objects at -O2, [1-9][0-9]* app/GUI objects at -O0' || { echo "FAIL: RIAPP objects not verified as the mixed build"; exit 1; }
 echo "$RIAPP_BUILD_LOG" | grep '^AROS RIAPP MIXED VERIFIED'
+# Stack gate (2026-12-23): the deepest call chain of each RIAPP task must fit its
+# fixed stack, read from the objects just built. 40960 is what AROS gives a program
+# started from a Shell. The task sizes are read from the source; a task this list
+# does not know fails the count. rbng_cprg_line is called only by tools and tests.
+RI_STACK="$HOME/.agents/skills/aros-architecture/aros_stack.py"
+test -f "$RI_STACK" || { echo "FAIL: $RI_STACK missing (run Vulkan4AROS tools/archguard/install.sh)"; exit 1; }
+test "$(grep -rh --include=*.c 'NP_StackSize' "$ROOT/app" "$ROOT/audio_io" "$ROOT/platform" "$ROOT/midi_io" | wc -l)" = 3 || { echo "FAIL: the number of tasks with their own stack changed; update the stack gate's --root list"; exit 1; }
+S_LIVE="$(sed -n 's/.*NP_StackSize, *\([0-9]*\).*/\1/p' "$ROOT/audio_io/audio_ahi_live.c")"
+S_BRIDGE="$(sed -n 's/^#define BRIDGE_STACK \([0-9]*\)u*.*/\1/p' "$ROOT/platform/aros/midi_camd.c")"
+grep -rq 'rbng_cprg_line(' "$ROOT/app" "$ROOT/gui" "$ROOT/engine" "$ROOT/platform" && { echo "FAIL: RIAPP now calls rbng_cprg_line (53 KB of stack); drop it from --unused"; exit 1; }
+STACK_LOG="$(python3 -I "$RI_STACK" "$RI_TMP/aros/riapp" --limit 40960 --root "live_task=$S_LIVE" --root "bridge_task=$S_BRIDGE" --root "sender_task=$S_BRIDGE" --unused rbng_cprg_line)" || { echo "$STACK_LOG" | grep -v '^\[OK\]'; echo "FAIL: a RIAPP task does not fit its stack"; exit 1; }
+echo "$STACK_LOG" | sed -n 's/^\[OK\] STACK-CHAIN \([^>]*bytes\).*/-- stack: \1 --/p'
 # Every RIAPP log format ends in \n (2026-10-05): five rlog calls without
 # one ran the stg/dstg/vcount tables together into a single unreadable line.
 RLOG_NONL="$(python3 - "$ROOT/app/riapp.c" <<'PYEOF'
