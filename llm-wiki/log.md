@@ -3388,3 +3388,8 @@ Register (same visibility-only bit); activation later. t98 reverts to
 ## [2026-12-23] ingest | RIAPP stack gate: the audit checks each task's deepest call chain against its stack
 - Disposition: New
 - Raw: llm-wiki/raw/articles/2026-12-23-riapp-stack-gate.md
+
+## [2026-12-24] update | The wiki index is a short map (337 KB to 9 KB); record lists are generated and checked by the audit
+- Disposition: New
+- Raw: llm-wiki/raw/articles/2026-12-24-short-wiki-index.md
+- Updated: index.md; articles.md (new); raw/index-until-2026-12-24.md (the old index, unchanged)

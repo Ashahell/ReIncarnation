@@ -1790,6 +1790,11 @@ if command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1; then
 else
   echo "-- mingw gate SKIP (no x86_64-w64-mingw32-gcc here; T11 lane owns it) --"
 fi
+echo "-- wiki index: short front page, generated lists current (2026-12-24) --"
+# The index had grown to 337 KB. New record: write it, then run the same command without --check.
+_WI="$HOME/.agents/skills/aros-architecture/wiki_index.py"
+[ -f "$_WI" ] || { echo "FAIL: wiki_index.py not deployed (run Vulkan4AROS tools/archguard/install.sh)"; exit 1; }
+python3 -I "$_WI" --wiki "$ROOT/llm-wiki" --check || { echo "FAIL: run python3 -I $_WI --wiki llm-wiki"; exit 1; }
 echo "-- AROS project gate: hooks wired and current (2026-12-22) --"
 # Every AROS repo carries .aros-project + .githooks/, wired with
 # core.hooksPath, and the hooks run aros_gate.sh from the aros-architecture
